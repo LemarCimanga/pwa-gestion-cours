@@ -4,92 +4,115 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log("Démarrage du seed...");
+  console.log("Démarrage de l'initialisation de la PRODUCTION...");
 
-  // 1. Année académique
+  // ==========================================
+  // 1. ANNÉE ACADÉMIQUE
+  // ==========================================
   const annee = await prisma.anneeAcademique.upsert({
     where: { libelle: "2026-2027" },
     update: {},
     create: { libelle: "2026-2027", isActive: true, isClosed: false },
   });
 
-  // 2. Classe L1 (pour les tests de base)
-  const classeL1 = await prisma.classe.upsert({
-    where: { code_anneeAcademiqueId: { code: "L1-INFO", anneeAcademiqueId: annee.id } },
-    update: {},
-    create: { nom: "L1 Génie Informatique", code: "L1-INFO", anneeAcademiqueId: annee.id },
-  });
+  // ==========================================
+  // 2. CLASSES (AUDITOIRES)
+  // ==========================================
+  const classes = [
+    { nom: "L1 Informatique Appliquée", code: "L1-INFO-APP" },
+    { nom: "L2 Informatique Appliquée", code: "L2-INFO-APP" },
+    { nom: "L2 TELECOM/A", code: "L2-TELECOM-A" },
+    { nom: "L2 ELECTRONIQUE", code: "L2-ELEC" },
+  ];
 
-  // 3. Classe L3 (pour l'étudiant de test)
-  const classeL3 = await prisma.classe.upsert({
-    where: { code_anneeAcademiqueId: { code: "L3-INFO-APP", anneeAcademiqueId: annee.id } },
-    update: {},
-    create: { nom: "L3 Informatique Appliquée", code: "L3-INFO-APP", anneeAcademiqueId: annee.id },
-  });
-
-  // 4. Salles
-  for (const nom of ["Auditoire A", "Labo Info 1"]) {
-    await prisma.salle.upsert({ where: { nom }, update: {}, create: { nom, capacite: 50 } });
+  for (const c of classes) {
+    await prisma.classe.upsert({
+      where: { code_anneeAcademiqueId: { code: c.code, anneeAcademiqueId: annee.id } },
+      update: { nom: c.nom },
+      create: { nom: c.nom, code: c.code, anneeAcademiqueId: annee.id },
+    });
   }
 
-  // 5. Comptes Admin (Prof & Staff)
-  const profHash = await bcrypt.hash("Prof@2026!", 12);
-  await prisma.adminUser.upsert({
-    where: { email: "prof@cabinet.test" },
+  // ==========================================
+  // 3. SALLES (À modifier plus tard par l'admin)
+  // ==========================================
+  await prisma.salle.upsert({
+    where: { nom: "Auditoire Principal" },
     update: {},
-    create: { email: "prof@cabinet.test", nom: "Dupont", prenom: "Jean", passwordHash: profHash, role: "PROF", isActive: true },
+    create: { nom: "Auditoire Principal", capacite: 100 },
   });
 
-  const staffHash = await bcrypt.hash("Staff@2026!", 12);
+  // ==========================================
+  // 4. PROFESSEUR
+  // ==========================================
+  const profHash = await bcrypt.hash("Lumbumbu@022", 12);
   await prisma.adminUser.upsert({
-    where: { email: "staff@cabinet.test" },
-    update: {},
-    create: { email: "staff@cabinet.test", nom: "Martin", prenom: "Sophie", passwordHash: staffHash, role: "STAFF", isActive: true },
+    where: { email: "lumbumbuguenael6@gmail.com" },
+    update: { passwordHash: profHash },
+    create: { 
+      email: "lumbumbuguenael6@gmail.com", 
+      nom: "Lumbumbu", 
+      prenom: "Guenael", 
+      passwordHash: profHash, 
+      role: "PROF", 
+      isActive: true 
+    },
   });
 
-  // 6. ÉTUDIANT DE TEST (Lemar Cimanga Mbuyamba)
-  // On vérifie s'il existe déjà pour éviter les doublons
-  const existingEtudiant = await prisma.etudiant.findUnique({
+  // ==========================================
+  // 5. STAFF (Il y en a deux)
+  // ==========================================
+  const lemarHash = await bcrypt.hash("Jlemar@022", 12);
+  await prisma.adminUser.upsert({
+    where: { email: "jeanlemar132@gmail.com" },
+    update: { passwordHash: lemarHash },
+    create: { 
+      email: "jeanlemar132@gmail.com", 
+      nom: "Cimanga Mbuyamba", 
+      prenom: "Lemar", 
+      passwordHash: lemarHash, 
+      role: "STAFF", 
+      isActive: true 
+    },
+  });
+
+  const bienfaitHash = await bcrypt.hash("Bienfait@017", 12);
+  await prisma.adminUser.upsert({
+    where: { email: "bienfaitiyo36@gmail.com" },
+    update: { passwordHash: bienfaitHash },
+    create: { 
+      email: "bienfaitiyo36@gmail.com", 
+      nom: "Boyau Iyo", 
+      prenom: "Bienfait", 
+      passwordHash: bienfaitHash, 
+      role: "STAFF", 
+      isActive: true 
+    },
+  });
+
+  // ==========================================
+  // 6. NETTOYAGE DES COMPTES DE TEST
+  // ==========================================
+  const testStudent = await prisma.etudiant.findUnique({
     where: { email: "lemar@cabinet.test" }
   });
-
-  if (!existingEtudiant) {
-    const etudiantHash = await bcrypt.hash("Etudiant@2026!", 12);
-
-    const etudiant = await prisma.etudiant.create({
-      data: {
-        nom: "Mbuyamba",
-        postNom: "Cimanga",
-        prenom: "Lemar",
-        email: "lemar@cabinet.test",
-        telephone: "+243000000000",
-        matricule: "24/12345678", // Format valide
-        rgpdConsent: true,
-      }
+  
+  if (testStudent) {
+    await prisma.inscription.deleteMany({
+      where: { etudiantId: testStudent.id }
     });
-
-    await prisma.inscription.create({
-      data: {
-        etudiantId: etudiant.id,
-        anneeAcademiqueId: annee.id,
-        classeId: classeL3.id,
-        statut: "VALIDEE", // Déjà approuvé !
-        passwordHash: etudiantHash,
-        mustChangePassword: false, // Pas besoin de changer le mot de passe pour le test
-      }
+    await prisma.etudiant.delete({
+      where: { id: testStudent.id }
     });
-    
-    console.log("Étudiant de test créé avec succès : lemar@cabinet.test");
-  } else {
-    console.log("L'étudiant de test existe déjà.");
+    console.log("Compte étudiant de test supprimé.");
   }
 
-  console.log("Seed terminé avec succès !");
+  console.log("✅ Base de données initialisée pour la PRODUCTION !");
   console.log("-----------------------------------------");
-  console.log("COMPTES DE TEST :");
-  console.log("PROF    : prof@cabinet.test / Prof@2026!");
-  console.log("STAFF   : staff@cabinet.test / Staff@2026!");
-  console.log("ETUDIANT: lemar@cabinet.test / Etudiant@2026! (L3)");
+  console.log("COMPTES ADMIN :");
+  console.log("PROF    : lumbumbuguenael6@gmail.com / Lumbumbu@022");
+  console.log("STAFF 1 : jeanlemar132@gmail.com / Jlemar@022");
+  console.log("STAFF 2 : bienfaitiyo36@gmail.com / Bienfait@017");
   console.log("-----------------------------------------");
 }
 
